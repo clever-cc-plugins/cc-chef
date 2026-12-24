@@ -9,8 +9,8 @@ A Claude Code plugin to create, adapt, rework and export grounded everyday recip
 | `.claude/format-markdown.sh`                           | PostToolUse hook: formats Markdown files with prettier after edits                              |
 | `.claude/guard-secret-files.sh`                        | PreToolUse hook: blocks reads/edits/writes of secret .env files                                 |
 | `.claude/settings.json`                                | Permissions, hooks, environment variables                                                       |
-| `.githooks/pre-commit`                                 | Secret scanning (gitleaks) + CLAUDE.md table sync                                               |
-| `.github/workflows/claude-code-review.yml`             | Auto-runs Claude Code review on PRs from trusted authors (owner/member/collaborator)            |
+| `.githooks/pre-commit`                                 | CLAUDE.md table sync, then secret scanning (gitleaks)                                           |
+| `.github/workflows/claude-code-review.yml`             | Reviews PRs from trusted authors: Claude reads files only, a separate job posts the comment     |
 | `.github/workflows/claude.yml`                         | Runs Claude Code on `@claude` mentions in issues/PR comments/reviews, gated to trusted authors  |
 | `.github/workflows/release.yml`                        | Triggers the shared `clever-cc-plugins/.github` release workflow on push to `main`              |
 | `.github/workflows/tests.yml`                          | Runs the recipe-tool and Tandoor unit tests on Python 3.9 and 3.12 for PRs and pushes to `main` |
