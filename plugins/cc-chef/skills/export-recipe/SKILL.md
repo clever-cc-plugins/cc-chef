@@ -50,7 +50,7 @@ Choose the path:
 python3 "${CLAUDE_SKILL_DIR}/../_shared/scripts/recipe_tool.py" newpath "<save folder>" "<title>"
 ```
 
-`${CLAUDE_SKILL_DIR}` is the directory of this `SKILL.md`; if it stays literal or empty because another skill read this file instead of invoking it, use the directory of this file instead (the `_shared` folder is its sibling). Write the resulting absolute path into the command itself; never assign it to a shell variable first, because a command that starts with an assignment matches no permission rule and gets refused.
+`${CLAUDE_SKILL_DIR}` is the directory of this `SKILL.md`; if another skill read this file instead of invoking it, use the script path that skill gives. Write the resulting absolute path into the command itself; never assign it to a shell variable first, because a command that starts with an assignment matches no permission rule and gets refused.
 
 It prints a collision-free path, for example `Rezepte/rinderrouladen.md`. Without python3, apply the slug rules from `recipe-format.md` by hand and check that the file does not exist; add `-2`, `-3` and so on if it does. Write the recipe with the Write tool in the fixed layout of `recipe-format.md`, whatever display layout the conversation used. Never overwrite an existing Markdown recipe file.
 
