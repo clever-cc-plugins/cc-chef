@@ -144,6 +144,20 @@ def duplicate_groups(entries: list[dict], unit_names: set[str], kind: str = "foo
     return groups
 
 
+def declined_record(group: dict, base_url: str) -> dict:
+    members = sorted(([m["id"], m["name"]] for m in group["members"]))
+    return {"base_url": base_url, "kind": group["kind"], "members": members}
+
+
+def is_declined(group: dict, base_url: str, declined: list[dict]) -> bool:
+    """True when one declined record holds every member, by id and name: a new or renamed member brings the group back."""
+    now = declined_record(group, base_url)
+    return any(
+        d["base_url"] == base_url and d["kind"] == now["kind"] and all(m in d["members"] for m in now["members"])
+        for d in declined
+    )
+
+
 def descendants(food_id: int, foods: list[dict]) -> set[int]:
     def parent_of(f: dict):
         p = f.get("parent")

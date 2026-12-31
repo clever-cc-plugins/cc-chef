@@ -219,7 +219,57 @@ def _cmd_pull(args: argparse.Namespace) -> int:
     return 0
 
 
+DECLINED_FILE = "tandoor-declined-groups.json"  # in the project (the working directory), like .env
+
+
+def _load_declined() -> list[dict]:
+    path = Path(DECLINED_FILE)
+    if not path.exists():
+        return []
+    try:
+        declined = json.loads(path.read_text(encoding="utf-8"))["declined"]
+        if not (isinstance(declined, list) and all(_is_record(d) for d in declined)):
+            raise ValueError("unexpected structure")
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        raise tc.TandoorError(f"{DECLINED_FILE}: cannot read the list of declined groups ({e}); fix or delete the file") from None
+    return declined
+
+
+def _is_record(d) -> bool:
+    """A hand-edited record must have the shape `tcl.declined_record` writes; an empty member list would not hide anything sensible."""
+    return (
+        isinstance(d, dict)
+        and isinstance(d.get("base_url"), str)
+        and isinstance(d.get("kind"), str)
+        and isinstance(d.get("members"), list)
+        and bool(d["members"])
+        and all(isinstance(m, list) and len(m) == 2 and isinstance(m[0], int) and isinstance(m[1], str) for m in d["members"])
+    )
+
+
+def _cmd_group_decline(args: argparse.Namespace) -> int:
+    report = _load_plan(args.report)
+    groups = {g["id"]: g for g in report["groups"]}
+    ids = [i.strip() for i in args.group.split(",") if i.strip()]
+    unknown = [i for i in ids if i not in groups]
+    if unknown or not ids:
+        print(f"not a group in the report: {', '.join(unknown) or '(none given)'}", file=sys.stderr)
+        return 1
+    declined = _load_declined()
+    for i in ids:
+        record = tcl.declined_record(groups[i], report["base_url"])
+        if args.undo:  # forget every record that hides this group
+            declined = [d for d in declined if not tcl.is_declined(groups[i], report["base_url"], [d])]
+        elif not tcl.is_declined(groups[i], report["base_url"], declined):
+            declined.append(record)
+    _save(DECLINED_FILE, {"declined": declined})
+    what = "Forgotten" if args.undo else "Remembered as declined"
+    print(f"{what}: {', '.join(ids)} ({DECLINED_FILE})")
+    return 0
+
+
 def _cmd_foods_report(args: argparse.Namespace) -> int:
+    declined = _load_declined()
     client = tc.Client(tc.load_config())
     foods = client.list_all("api/food/")
     units = client.list_all("api/unit/")
@@ -230,6 +280,7 @@ def _cmd_foods_report(args: argparse.Namespace) -> int:
     ]
     unit_names = {u["name"] for u in units} | {u["plural_name"] for u in units if u.get("plural_name")}
     groups: list[dict] = []
+    left_out = 0
     for kind, entries in (("food", foods), ("unit", units)):
         counts: dict[int, int] = {}
 
@@ -241,6 +292,12 @@ def _cmd_foods_report(args: argparse.Namespace) -> int:
                 m["numrecipe"] = counts[m["id"]]
 
         found = tcl.duplicate_groups(entries, unit_names, kind, count_recipes)
+        for g in found:
+            if tcl.is_declined(g, client.config.url, declined):
+                g["declined"] = True
+        if not args.all:
+            left_out += sum("declined" in g for g in found)
+            found = [g for g in found if "declined" not in g]
         found.sort(key=lambda g: (-sum(m["numrecipe"] for m in g["members"]), g["key"]))
         groups += [{"id": f"{kind[0]}{n}", **g} for n, g in enumerate(found, 1)]
     polluted = []
@@ -257,6 +314,7 @@ def _cmd_foods_report(args: argparse.Namespace) -> int:
     print(
         f"{len(foods)} foods, {len(units)} units, {len(groups)} groups ({same} same, {len(groups) - same} maybe), "
         f"{len(polluted)} foods with details in the name. Report written to {args.output}"
+        + (f"\n{left_out} declined groups left out (--all shows them)" if left_out else "")
     )
     return 0
 
@@ -653,7 +711,13 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=_cmd_pull)
     p = sub.add_parser("foods-report", help="read-only report of duplicate and polluted foods and units")
     p.add_argument("-o", "--output", required=True)
+    p.add_argument("--all", action="store_true", help="include declined groups, marked as such")
     p.set_defaults(func=_cmd_foods_report)
+    p = sub.add_parser("group-decline", help="remember that the entries of a group are not duplicates")
+    p.add_argument("report")
+    p.add_argument("--group", required=True, help="comma-separated group ids of the report, for example f1,u2")
+    p.add_argument("--undo", action="store_true", help="forget the decision, so the group is proposed again")
+    p.set_defaults(func=_cmd_group_decline)
     p = sub.add_parser("group-plan", help="plan the cleanup of one approved group")
     p.add_argument("report")
     p.add_argument("--kind", choices=("food", "unit"), required=True)

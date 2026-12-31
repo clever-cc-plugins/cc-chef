@@ -54,14 +54,14 @@ class ImageHost:
         self._server.server_close()
 
 
-def cli(url, *args, token=TOKEN):
+def cli(url, *args, token=TOKEN, cwd=None):
     env = {k: v for k, v in os.environ.items() if not k.startswith("TANDOOR_")}
     if url is not None:
         env["TANDOOR_URL"] = url
     if token is not None:
         env["TANDOOR_API_TOKEN"] = token
-    with tempfile.TemporaryDirectory() as cwd:  # empty, so a real .env in the repo is never read
-        return subprocess.run([sys.executable, str(TOOL), *map(str, args)], capture_output=True, text=True, env=env, cwd=cwd)
+    with tempfile.TemporaryDirectory() as empty:  # empty, so a real .env in the repo is never read
+        return subprocess.run([sys.executable, str(TOOL), *map(str, args)], capture_output=True, text=True, env=env, cwd=cwd or empty)
 
 
 class FakeCase(unittest.TestCase):
@@ -79,8 +79,8 @@ class FakeCase(unittest.TestCase):
         shutil.copy(HERE / "fixtures" / "upload.de.md", self.recipe)
         self.plan_path = self.tmp / "plan.json"
 
-    def run_cli(self, *args, url=None):
-        return cli(url or self.url, *args)
+    def run_cli(self, *args, url=None, cwd=None):
+        return cli(url or self.url, *args, cwd=cwd)
 
     def plan(self):
         return json.loads(self.plan_path.read_text(encoding="utf-8"))
