@@ -129,5 +129,90 @@ class ReportTests(FakeCase):
         self.assertEqual({m["id"] for m in data["groups"][0]["members"]}, {3, 4})  # 10 recipes, still first
 
 
+class DeclineTests(FakeCase):
+    def setUp(self):
+        super().setUp()
+        self.fake.db["food"] = [food(1, "Zwiebel", n=1), food(2, "zwiebel", n=1), food(3, "Tomatenmark", n=5), food(4, "Tomatenmarkt", n=5)]
+        self.fake.db["unit"] = [{"id": 1, "name": "EL", "plural_name": None}, {"id": 2, "name": "el", "plural_name": None}]
+        self.report_path = self.tmp / "report.json"
+        self.store = self.tmp / "tandoor-declined-groups.json"
+
+    def project(self, *args):
+        return self.run_cli(*args, cwd=self.tmp)
+
+    def report(self, *args):
+        r = self.project("foods-report", "-o", self.report_path, *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.out = r.stdout
+        return json.loads(self.report_path.read_text(encoding="utf-8"))["groups"]
+
+    def members(self, groups):
+        return sorted((g["kind"], sorted(m["id"] for m in g["members"])) for g in groups)
+
+    def decline(self, ids, *args):
+        r = self.project("group-decline", self.report_path, "--group", ids, *args)
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_declined_groups_are_left_out(self):
+        self.report()  # f1 Tomatenmark, f2 Zwiebel, u1 EL
+        self.decline("f2,u1")
+        self.assertEqual(self.writes(), [])
+        self.assertEqual(self.members(self.report()), [("food", [3, 4])])
+        self.assertIn("2 declined groups left out", self.out)
+
+    def test_all_shows_declined_groups_marked(self):
+        self.report()
+        self.decline("f2")
+        groups = self.report("--all")
+        self.assertEqual(len(groups), 3)
+        self.assertEqual([sorted(m["id"] for m in g["members"]) for g in groups if g.get("declined")], [[1, 2]])
+
+    def test_undo_brings_a_group_back(self):
+        self.report()
+        self.decline("f2")
+        self.report("--all")
+        self.decline("f2", "--undo")
+        self.assertEqual(len(self.report()), 3)
+
+    def test_a_new_member_brings_the_group_back_and_a_lost_one_does_not(self):
+        self.fake.db["food"].append(food(5, "ZWIEBEL", n=1))
+        self.report()
+        self.decline("f2")
+        del self.fake.db["food"][-1]
+        self.assertNotIn(("food", [1, 2]), self.members(self.report()))
+        self.fake.db["food"].append(food(6, "Zwiebel, rot", n=1))
+        self.assertIn(("food", [1, 2, 6]), self.members(self.report()))
+
+    def test_a_renamed_member_brings_the_group_back(self):
+        self.report()
+        self.decline("f2")
+        self.fake.db["food"][1]["name"] = "Zwiebel, rot"
+        self.assertIn(("food", [1, 2]), self.members(self.report()))
+
+    def test_declines_of_another_instance_do_not_apply(self):
+        self.report()
+        self.decline("f2")
+        data = json.loads(self.store.read_text(encoding="utf-8"))
+        data["declined"][0]["base_url"] = "https://other.example.com"
+        self.store.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(len(self.report()), 3)
+
+    def test_unknown_group_id_writes_nothing(self):
+        self.report()
+        r = self.project("group-decline", self.report_path, "--group", "f2,f9")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("f9", r.stderr)
+        self.assertFalse(self.store.exists())
+
+    def test_broken_list_is_reported_and_kept(self):
+        self.report()
+        self.store.write_text("{broken", encoding="utf-8")
+        for args in (("foods-report", "-o", self.report_path), ("group-decline", self.report_path, "--group", "f2")):
+            r = self.project(*args)
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("tandoor-declined-groups.json", r.stderr)
+        self.assertEqual(self.store.read_text(encoding="utf-8"), "{broken")
+
+
 if __name__ == "__main__":
     unittest.main()
