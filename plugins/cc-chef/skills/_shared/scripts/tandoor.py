@@ -227,9 +227,24 @@ def _load_declined() -> list[dict]:
     if not path.exists():
         return []
     try:
-        return json.loads(path.read_text(encoding="utf-8"))["declined"]
+        declined = json.loads(path.read_text(encoding="utf-8"))["declined"]
+        if not (isinstance(declined, list) and all(_is_record(d) for d in declined)):
+            raise ValueError("unexpected structure")
     except (OSError, ValueError, KeyError, TypeError) as e:
         raise tc.TandoorError(f"{DECLINED_FILE}: cannot read the list of declined groups ({e}); fix or delete the file") from None
+    return declined
+
+
+def _is_record(d) -> bool:
+    """A hand-edited record must have the shape `tcl.declined_record` writes; an empty member list would not hide anything sensible."""
+    return (
+        isinstance(d, dict)
+        and isinstance(d.get("base_url"), str)
+        and isinstance(d.get("kind"), str)
+        and isinstance(d.get("members"), list)
+        and bool(d["members"])
+        and all(isinstance(m, list) and len(m) == 2 and isinstance(m[0], int) and isinstance(m[1], str) for m in d["members"])
+    )
 
 
 def _cmd_group_decline(args: argparse.Namespace) -> int:

@@ -213,6 +213,25 @@ class DeclineTests(FakeCase):
             self.assertIn("tandoor-declined-groups.json", r.stderr)
         self.assertEqual(self.store.read_text(encoding="utf-8"), "{broken")
 
+    def test_wrongly_shaped_list_is_reported_and_kept(self):
+        self.report()
+        record = {"base_url": self.url, "kind": "food", "members": [[1, "Zwiebel"]]}
+        shapes = [
+            [], {}, {"declined": {}}, {"declined": [1]}, {"declined": [{"kind": "food"}]},
+            {"declined": [{**record, "members": 1}]}, {"declined": [{**record, "members": []}]},
+            {"declined": [{**record, "members": [1]}]}, {"declined": [{**record, "members": [["1", "Zwiebel"]]}]},
+        ]
+        for shape in shapes:
+            text = json.dumps(shape)
+            self.store.write_text(text, encoding="utf-8")
+            for args in (("foods-report", "-o", self.report_path), ("group-decline", self.report_path, "--group", "f2", "--undo")):
+                with self.subTest(shape=text, command=args[0]):
+                    r = self.project(*args)
+                    self.assertEqual(r.returncode, 1, r.stdout)
+                    self.assertIn("fix or delete the file", r.stderr)
+                    self.assertNotIn("Traceback", r.stderr)
+                    self.assertEqual(self.store.read_text(encoding="utf-8"), text)
+
 
 if __name__ == "__main__":
     unittest.main()
